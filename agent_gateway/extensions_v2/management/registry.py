@@ -439,7 +439,7 @@ class GatewayPackageManager:
                 return report
         if source is not None:
             if self._report is None:
-                report = await self._legacy_install_path(Path(source), allow_existing=True)
+                report = await self._legacy_install_path(Path(source), for_enable=True)
             else:
                 reports = await self._install_batch([Path(source)])
                 report = reports[0] if reports else _failure(
@@ -453,7 +453,7 @@ class GatewayPackageManager:
                 )
         elif root is not None:
             if self._report is None:
-                report = await self._legacy_install_path(root, allow_existing=True)
+                report = await self._legacy_install_path(root, for_enable=True)
             else:
                 report = await self._set_enabled_reported(
                     root,
@@ -517,7 +517,7 @@ class GatewayPackageManager:
                 return
             manifest = load_manifest(root, require_domain=True)
             if self._report is None:
-                await self._legacy_install_path(root, allow_existing=True)
+                await self._legacy_install_path(root, for_enable=True)
             else:
                 await self._set_enabled_reported(
                     root, manifest, True, skip_dependencies=skip_dependencies,
@@ -1313,7 +1313,7 @@ class GatewayPackageManager:
     # ── legacy behaviour when no shared report is configured ──────────────
 
     async def _legacy_install_path(
-        self, path: Path, *, allow_existing: bool = False,
+        self, path: Path, *, for_enable: bool = False,
     ) -> ActivationReport:
         package_id = ""
         try:
@@ -1330,7 +1330,7 @@ class GatewayPackageManager:
                     )
                 active = self._runtime.active_record(opened.manifest.package_id)
                 if (
-                    not allow_existing
+                    not for_enable
                     and active is not None
                     and active.version == opened.manifest.version
                 ):
@@ -1345,6 +1345,11 @@ class GatewayPackageManager:
                     )
                 root = self._store.copy_into_store(opened.root, opened.manifest)
                 manifest = opened.manifest
+            if for_enable and not manifest.enable:
+                # An explicitly enabled copy may still carry the previous disable on disk.
+                report = await self._enable(root, manifest)
+                self._accepted_roots.add(root.resolve())
+                return report
         except ExtensionFailure as exc:
             return _failure(package_id or path.stem, "install", exc.as_error())
         except Exception as exc:  # noqa: BLE001 - report, never raise to the frame
