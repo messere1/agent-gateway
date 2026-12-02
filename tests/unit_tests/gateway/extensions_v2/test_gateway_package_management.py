@@ -323,6 +323,24 @@ async def test_gateway_disabled_package_keeps_the_copy_without_publishing(tmp_pa
     assert runtime.user_handler_count == 0
 
 
+async def test_enable_version_republishes_a_disabled_copy_and_persists_enablement(tmp_path):
+    runtime = await _runtime(tmp_path)
+    manager = runtime.packages
+    try:
+        assert (await manager.install([_package_zip(tmp_path)]))[0].status == "SUCCESS"
+        assert (await manager.disable_version("demo.gateway", "0.1.0")).status == "SUCCESS"
+        assert runtime.active_record("demo.gateway") is None
+
+        report = await manager.enable_version("demo.gateway", "0.1.0")
+
+        assert report.status == "SUCCESS"
+        active = runtime.active_record("demo.gateway")
+        assert active is not None and active.version == "0.1.0"
+        assert json.loads((Path(active.root) / "manifest.json").read_text())["enable"] is True
+    finally:
+        await runtime.shutdown()
+
+
 async def test_installing_a_disabled_copy_releases_an_active_gateway_package(tmp_path):
     runtime = await _runtime(tmp_path)
     manager = GatewayPackageManager(runtime, tmp_path / "extension_pkgs")
