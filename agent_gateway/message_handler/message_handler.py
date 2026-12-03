@@ -4121,6 +4121,10 @@ class MessageHandler(ABC):
             )
             return
         if self._is_terminal_stream_chunk(chunk):
+            if isinstance(chunk.payload, dict) and "execution_id" in chunk.payload:
+                # Execution completion is bookkeeping, not a stream-abort command.
+                # The RPC consumer still owns its remaining frames and cleanup.
+                return
             # AgentServer 通过 send_push 发来流的终止哨兵 chunk（例如
             # session.delete 连带取消流时）。不能只丢弃——否则网关侧
             # process_stream 协程仍挂在 queue.get() 上等待更多 chunk，形成
@@ -4867,7 +4871,11 @@ class MessageHandler(ABC):
             return False
         if payload.get("error") not in (None, ""):
             return False
-        return payload.get("is_complete") is True and set(payload.keys()) <= {"is_complete"}
+        # Runtime attaches execution identity to the transport completion marker.
+        # Other fields may carry business data and must still reach the channel.
+        return payload.get("is_complete") is True and set(payload.keys()) <= {
+            "is_complete", "execution_id",
+        }
 
     async def publish_stream_chunk(
         self,
