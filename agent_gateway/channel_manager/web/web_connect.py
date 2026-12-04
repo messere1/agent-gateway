@@ -12,6 +12,7 @@ import asyncio
 import inspect
 import json
 import logging
+import ssl
 import threading
 import time
 import uuid
@@ -282,6 +283,13 @@ class WebChannelConfig:
     # the CPU cost outweighs the bandwidth saving, so it stays off by default.
     # Public-network deployments can re-enable it with WEB_WS_PERMESSAGE_DEFLATE=1.
     ws_permessage_deflate: bool = False
+    # Serves 19000; may require client certificates.
+    ssl_context: ssl.SSLContext | None = field(default=None, repr=False, compare=False)
+    # Serves browser-facing third-party web-proxy ports. It shares the
+    # certificate but stays one-way when 19000 enables client certificates.
+    web_proxy_listener_ssl_context: ssl.SSLContext | None = field(
+        default=None, repr=False, compare=False,
+    )
 
 
 class WebChannel(BaseWsChannel):
@@ -359,6 +367,8 @@ class WebChannel(BaseWsChannel):
         self.web_runtime_release: Any = None
         self.web_proxy_session: Any = None
         self.web_proxy_http_session: Any = None
+        # Trust settings for the upstream the resolver points at (ADX ingress).
+        self.web_proxy_ssl_context: ssl.SSLContext | None = None
         self._web_proxy_session_lock = asyncio.Lock()
 
 
@@ -1066,6 +1076,7 @@ class WebChannel(BaseWsChannel):
             host=self.config.host,
             port=self.config.port,
             ws_per_message_deflate=self.config.ws_permessage_deflate,
+            ssl_context=self.config.ssl_context,
         )
         self._listener = listener
         self._listener_available.set()
@@ -1073,7 +1084,8 @@ class WebChannel(BaseWsChannel):
             await listener.start()
             self._running = True
             logger.info(
-                "WebChannel 已启动: ws://%s:%s%s (HTTP+WS same port)",
+                "WebChannel 已启动: %s://%s:%s%s (HTTP+WS same port)",
+                "wss" if self.config.ssl_context is not None else "ws",
                 self.config.host,
                 self.config.port,
                 self.config.path,
@@ -1096,7 +1108,7 @@ class WebChannel(BaseWsChannel):
             session = self.web_proxy_session
             if session is not None and not session.closed:
                 return session
-            session = new_web_proxy_client_session()
+            session = new_web_proxy_client_session(ssl_context=self.web_proxy_ssl_context)
             self.web_proxy_session = session
             return session
 
@@ -1114,7 +1126,9 @@ class WebChannel(BaseWsChannel):
             session = self.web_proxy_http_session
             if session is not None and not session.closed:
                 return session
-            session = new_web_proxy_client_session(force_close=True)
+            session = new_web_proxy_client_session(
+                force_close=True, ssl_context=self.web_proxy_ssl_context,
+            )
             self.web_proxy_http_session = session
             return session
 
