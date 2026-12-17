@@ -1428,7 +1428,11 @@ class WechatChannel(BaseChannel):
         return str(content or "").strip()
 
     def _save_credentials(self) -> None:
-        path = _resolve_safe_credential_path(self.config.credential_file)
+        try:
+            path = _resolve_safe_credential_path(self.config.credential_file)
+        except ValueError:
+            logger.warning("WechatChannel 跳过保存凭据：credential_file 不符合路径限制")
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         data = {
             "botToken": self.config.bot_token,
